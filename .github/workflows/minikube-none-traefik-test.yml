@@ -48,9 +48,77 @@ jobs:
         run: sudo -E minikube addons enable traefik --alsologtostderr -v=1
       - name: Verify Traefik
         run: |
-          sudo kubectl get pods,svc -n kube-system -l app.kubernetes.io/name=traefik -o wide
-          sudo kubectl get ingressclass
-          sudo kubectl rollout status deployment/traefik -n kube-system --timeout=180s || sudo kubectl get deployment -n kube-system
+          export KUBECONFIG=$HOME/.kube/config
+          echo "KUBECONFIG=$KUBECONFIG"
+          kubectl get pods,svc -n kube-system -l app.kubernetes.io/name=traefik -o wide
+          kubectl get ingressclass
+          kubectl rollout status deployment/traefik -n kube-system --timeout=180s || kubectl get deployment -n kube-system
+          kubectl create namespace traefik-test --dry-run=client -o yaml | kubectl apply -f -
+          cat <<EOF | kubectl apply -f -
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: nginx
+            namespace: traefik-test
+          spec:
+            replicas: 1
+            selector:
+              matchLabels:
+                app: nginx
+            template:
+              metadata:
+                labels:
+                  app: nginx
+              spec:
+                containers:
+                  - name: nginx
+                    image: nginx:stable
+                    ports:
+                      - containerPort: 80
+          ---
+          apiVersion: v1
+          kind: Service
+          metadata:
+            name: nginx
+            namespace: traefik-test
+          spec:
+            selector:
+              app: nginx
+            ports:
+              - port: 80
+                targetPort: 80
+          ---
+          apiVersion: networking.k8s.io/v1
+          kind: Ingress
+          metadata:
+            name: nginx
+            namespace: traefik-test
+          spec:
+            ingressClassName: traefik
+            rules:
+              - http:
+                  paths:
+                    - path: /
+                      pathType: Prefix
+                      backend:
+                        service:
+                          name: nginx
+                          port:
+                            number: 80
+          EOF
+          kubectl -n traefik-test rollout status deployment/nginx --timeout=180s || kubectl -n traefik-test get pods -o wide
+          kubectl -n traefik-test get pods,svc,ingress -o wide
+          kubectl get pods,svc -n kube-system -l app.kubernetes.io/name=traefik -o wide
+          set +e
+          echo "minikube ip: $(minikube ip)"
+          NODEPORT=$(kubectl -n kube-system get svc traefik -o jsonpath='{.spec.ports[?(@.port==80)].nodePort}')
+          echo "traefik svc nodePort for port 80: $NODEPORT"
+          if [ -n "$NODEPORT" ]; then echo "curl via 127.0.0.1:$NODEPORT"; curl -sS -i --max-time 15 "http://127.0.0.1:$NODEPORT/" | head -n 30; echo "curl-nodeport-exit=${PIPESTATUS[0]}"; fi
+          echo "curl via minikube ip port 80"
+          curl -sS -i --max-time 15 "http://$(minikube ip)/" | head -n 30; echo "curl-minikube-ip-exit=${PIPESTATUS[0]}"
+          echo "curl via localhost port 80"
+          curl -sS -i --max-time 15 "http://127.0.0.1/" | head -n 30; echo "curl-localhost-exit=${PIPESTATUS[0]}"
+          true
       - name: Upload logs
         if: always()
         uses: actions/upload-artifact@v4
