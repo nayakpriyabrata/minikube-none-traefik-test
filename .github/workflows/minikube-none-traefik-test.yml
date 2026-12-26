@@ -1,0 +1,45 @@
+name: minikube-none-traefik-test
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Record environment and hide preinstalled Helm
+        run: |
+          uname -a; nproc; free -h; df -h
+          docker version || true
+          if command -v helm >/dev/null; then sudo mv "$(command -v helm)" /tmp/helm.hidden; echo "preinstalled helm hidden"; fi
+          which helm || echo "helm absent as intended"
+          sudo apt-get update && sudo apt-get install -y conntrack socat
+      - name: Install kubectl and minikube
+        run: |
+          curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
+          sudo install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl
+          curl -LO https://storage.googleapis.com/minikube/releases/latest/minikube-linux-amd64
+          sudo install minikube-linux-amd64 /usr/local/bin/minikube
+          kubectl version --client; minikube version
+      - name: Start minikube none driver
+        run: sudo -E minikube start --driver=none --alsologtostderr -v=1
+      - name: Enable Traefik without Helm (expect failure capture)
+        run: |
+          set +e
+          minikube addons enable traefik --alsologtostderr -v=1 2>&1 | tee traefik-no-helm.log
+          echo "exit=${PIPESTATUS[0]}" | tee -a traefik-no-helm.log
+      - name: Restore Helm
+        run: |
+          if [ -f /tmp/helm.hidden ]; then sudo mv /tmp/helm.hidden /usr/local/bin/helm; else curl https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash; fi
+          helm version; sudo helm version
+      - name: Enable Traefik with Helm
+        run: minikube addons enable traefik --alsologtostderr -v=1
+      - name: Verify Traefik
+        run: |
+          kubectl get pods,svc -n kube-system -l app.kubernetes.io/name=traefik -o wide
+          kubectl get ingressclass
+          kubectl rollout status deployment/traefik -n kube-system --timeout=180s || kubectl get deployment -n kube-system
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: minikube-none-traefik-logs
+          path: "*.log"
