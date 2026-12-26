@@ -23,7 +23,7 @@ jobs:
           sudo tar zxvf crictl-v1.32.0-linux-amd64.tar.gz -C /usr/local/bin
           sudo crictl --version
       - name: Start minikube none driver
-        run: sudo -E minikube start --driver=none --container-runtime=docker --alsologtostderr -v=1
+        run: sudo -E minikube start --driver=none --container-runtime=containerd --alsologtostderr -v=1
       - name: Enable Traefik without Helm (expect failure capture)
         run: |
           set +e
