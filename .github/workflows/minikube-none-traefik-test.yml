@@ -49,6 +49,7 @@ jobs:
       - name: Verify Traefik
         run: |
           export KUBECONFIG=$HOME/.kube/config
+          sudo chown -R "$USER" "$HOME/.kube" "$HOME/.minikube" || true
           echo "KUBECONFIG=$KUBECONFIG"
           kubectl get pods,svc -n kube-system -l app.kubernetes.io/name=traefik -o wide
           kubectl get ingressclass
