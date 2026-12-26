@@ -19,24 +19,27 @@ jobs:
           curl -LO https://storage.googleapis.com/minikube/releases/latest/minikube-linux-amd64
           sudo install minikube-linux-amd64 /usr/local/bin/minikube
           kubectl version --client; minikube version
+          curl -LO https://github.com/kubernetes-sigs/cri-tools/releases/download/v1.32.0/crictl-v1.32.0-linux-amd64.tar.gz
+          sudo tar zxvf crictl-v1.32.0-linux-amd64.tar.gz -C /usr/local/bin
+          sudo crictl --version
       - name: Start minikube none driver
-        run: sudo -E minikube start --driver=none --alsologtostderr -v=1
+        run: sudo -E minikube start --driver=none --container-runtime=docker --alsologtostderr -v=1
       - name: Enable Traefik without Helm (expect failure capture)
         run: |
           set +e
-          minikube addons enable traefik --alsologtostderr -v=1 2>&1 | tee traefik-no-helm.log
+          sudo -E minikube addons enable traefik --alsologtostderr -v=1 2>&1 | tee traefik-no-helm.log
           echo "exit=${PIPESTATUS[0]}" | tee -a traefik-no-helm.log
       - name: Restore Helm
         run: |
           if [ -f /tmp/helm.hidden ]; then sudo mv /tmp/helm.hidden /usr/local/bin/helm; else curl https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash; fi
           helm version; sudo helm version
       - name: Enable Traefik with Helm
-        run: minikube addons enable traefik --alsologtostderr -v=1
+        run: sudo -E minikube addons enable traefik --alsologtostderr -v=1
       - name: Verify Traefik
         run: |
-          kubectl get pods,svc -n kube-system -l app.kubernetes.io/name=traefik -o wide
-          kubectl get ingressclass
-          kubectl rollout status deployment/traefik -n kube-system --timeout=180s || kubectl get deployment -n kube-system
+          sudo kubectl get pods,svc -n kube-system -l app.kubernetes.io/name=traefik -o wide
+          sudo kubectl get ingressclass
+          sudo kubectl rollout status deployment/traefik -n kube-system --timeout=180s || sudo kubectl get deployment -n kube-system
       - name: Upload logs
         if: always()
         uses: actions/upload-artifact@v4
