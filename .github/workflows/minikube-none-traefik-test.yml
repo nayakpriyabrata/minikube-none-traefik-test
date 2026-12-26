@@ -111,14 +111,16 @@ jobs:
           kubectl -n traefik-test get pods,svc,ingress -o wide
           kubectl get pods,svc -n kube-system -l app.kubernetes.io/name=traefik -o wide
           set +e
-          echo "minikube ip: $(minikube ip)"
+          echo "waiting for nginx endpoints"
+          for i in $(seq 1 30); do EP=$(kubectl -n traefik-test get endpoints nginx -o jsonpath='{.subsets[0].addresses[0].ip}' 2>/dev/null); echo "endpoint attempt $i ip=$EP"; if [ -n "$EP" ]; then break; fi; sleep 2; done
+          kubectl -n traefik-test get endpoints,endpointslices
+          kubectl -n traefik-test describe ingress nginx
+          MKIP=$(minikube ip); echo "minikube ip: $MKIP"
           NODEPORT=$(kubectl -n kube-system get svc traefik -o jsonpath='{.spec.ports[?(@.port==80)].nodePort}')
           echo "traefik svc nodePort for port 80: $NODEPORT"
-          if [ -n "$NODEPORT" ]; then echo "curl via 127.0.0.1:$NODEPORT"; curl -sS -i --max-time 15 "http://127.0.0.1:$NODEPORT/" | head -n 30; echo "curl-nodeport-exit=${PIPESTATUS[0]}"; fi
-          echo "curl via minikube ip port 80"
-          curl -sS -i --max-time 15 "http://$(minikube ip)/" | head -n 30; echo "curl-minikube-ip-exit=${PIPESTATUS[0]}"
-          echo "curl via localhost port 80"
-          curl -sS -i --max-time 15 "http://127.0.0.1/" | head -n 30; echo "curl-localhost-exit=${PIPESTATUS[0]}"
+          SUCCESS=0
+          for attempt in $(seq 1 24); do for url in "http://127.0.0.1:$NODEPORT/" "http://$MKIP/" "http://127.0.0.1/"; do CODE=$(curl -sS -o /tmp/curl-body -w '%{http_code}' --max-time 10 "$url" 2>/tmp/curl-err || echo 000); echo "curl attempt $attempt url=$url http=$CODE"; head -c 300 /tmp/curl-body; echo; cat /tmp/curl-err; if [ "$CODE" = "200" ] || grep -qi "Welcome to nginx" /tmp/curl-body; then SUCCESS=1; echo "INGRESS_ROUTING_RESULT=200 url=$url"; break 2; fi; done; sleep 5; done
+          if [ "$SUCCESS" != "1" ]; then echo "INGRESS_ROUTING_RESULT=FAILED still not 200 after retries"; kubectl -n traefik-test get endpoints,endpointslices; kubectl -n traefik-test describe ingress nginx; kubectl -n traefik-test get pods,svc,ingress -o wide; echo "--- traefik logs tail ---"; kubectl -n kube-system logs deployment/traefik --tail=100 || kubectl -n kube-system logs -l app.kubernetes.io/name=traefik --tail=100; fi
           true
       - name: Upload logs
         if: always()
