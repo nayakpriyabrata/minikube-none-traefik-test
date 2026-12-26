@@ -26,6 +26,13 @@ jobs:
           sudo mkdir -p /opt/cni/bin
           sudo tar zxvf cni-plugins-linux-amd64-v1.4.0.tgz -C /opt/cni/bin
           ls /opt/cni/bin
+          sudo mkdir -p /etc/containerd
+          containerd config default | sudo tee /etc/containerd/config.toml >/dev/null
+          sudo sed -i 's/SystemdCgroup = false/SystemdCgroup = true/' /etc/containerd/config.toml
+          printf 'runtime-endpoint: unix:///run/containerd/containerd.sock\nimage-endpoint: unix:///run/containerd/containerd.sock\n' | sudo tee /etc/crictl.yaml
+          sudo systemctl restart containerd
+          sudo systemctl --no-pager --full status containerd
+          sudo crictl version
       - name: Start minikube none driver
         run: sudo -E minikube start --driver=none --container-runtime=containerd --alsologtostderr -v=1
       - name: Enable Traefik without Helm (expect failure capture)
